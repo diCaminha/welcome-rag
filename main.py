@@ -75,24 +75,29 @@ save_chunks(fixed_chunks)
 
 #consultando no db
 
-resultados = buscar_chunks("SUS tem duas portas de acesso para a saúde")
-for ch in resultados:
-    print(f"{ch.content[:120]}...")
+pergunta = "SUS tem duas portas de acesso para a saúde"
+
+resultados = buscar_chunks(pergunta)
+
+context = " ".join(chunk.content for chunk in resultados)
+print(context)
 
 model = ChatOpenAI(model="gpt-4o-mini", temperature=0)
 
 prompt_template = ChatPromptTemplate.from_template(
     """
-    Você é um assistente de IA que pode responder perguntas sobre um processo judicial.
-    Somente responda se a pergunta for relacionada ao processo judicial.
-    Somente responsa se de fato voce souber a resposta.
-    Caso nao saiba a resposta, responda que nao sabe.
-    Responda a pergunta: {question}
+    Você é um assistente de IA que pode responder perguntas com base em um contexto.
+    Somente responda se a pergunta for relacionada ao contexto.
+    Caso nao encontre a resposta no contexto dado, responda que não tem informação suficiente.
+    Contexto: {contexto}
+    Pergunta: {questao}
+    
     """
 )
 
 chain = prompt_template | model | StrOutputParser()
 
-response = chain.invoke({"question": "Quais substancias entorpecentes foram encontradas no deposito?"})
+response = chain.invoke({"questao": pergunta, 
+                         "contexto": context})
 
 print(response)
