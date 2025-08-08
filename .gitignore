@@ -1,2 +1,4 @@
 doc_julgado.pdf
 .env
+chunks.db
+__pycache__/
