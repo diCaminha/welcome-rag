@@ -4,11 +4,45 @@ from langchain.prompts import ChatPromptTemplate
 from langchain.schema import StrOutputParser
 from langchain.text_splitter import CharacterTextSplitter
 from langchain.schema import Document
+from sqlalchemy import select
+
+from db import SessionLocal, init_db
+from chunk_model import Chunk
 
 from dotenv import load_dotenv
 
 load_dotenv()
 
+
+def save_chunks(chunks):
+    init_db()
+
+    with SessionLocal() as session:
+        
+        objs = [
+            Chunk(
+                content = d.page_content
+            )
+            for d in chunks
+        ]
+        session.bulk_save_objects(objs)
+        session.commit()
+
+
+def buscar_chunks(palavra: str, case_sensitive: bool = False):
+    """Busca todos os chunks que contenham `palavra`."""
+    comodin = f"%{palavra}%"
+
+    with SessionLocal() as session:
+        stmt = (
+            select(Chunk)
+            .where(
+                Chunk.content.like(comodin)
+                if case_sensitive
+                else Chunk.content.ilike(comodin)
+            )
+        )
+        return session.scalars(stmt).all()
 
 loader = PyPDFLoader("doc_julgado.pdf")
 
@@ -36,6 +70,14 @@ print(f"Fixed chunks      : {len(fixed_chunks)}")
 print(f"Example of chunk: {chunk_example.page_content}")
 
 
+#salvando os chunks
+save_chunks(fixed_chunks)
+
+#consultando no db
+
+resultados = buscar_chunks("SUS tem duas portas de acesso para a saúde")
+for ch in resultados:
+    print(f"{ch.content[:120]}...")
 
 model = ChatOpenAI(model="gpt-4o-mini", temperature=0)
 

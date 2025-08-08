@@ -22,3 +22,5 @@ tiktoken
 faiss-cpu
 
 pypdf>=5.0.1
+
+sqlalchemy
