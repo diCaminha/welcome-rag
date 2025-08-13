@@ -5,6 +5,8 @@ from langchain.schema import StrOutputParser
 from langchain.text_splitter import CharacterTextSplitter
 from langchain.schema import Document
 from sqlalchemy import select
+from langchain_community.vectorstores import FAISS
+from langchain_huggingface import HuggingFaceEmbeddings
 
 from db import SessionLocal, init_db
 from chunk_model import Chunk
@@ -50,7 +52,6 @@ docs = loader.load()
 
 print(f"{len(docs)} páginas carregadas.")
 print(docs[2].page_content[:300]) 
-# criação do loader do langchain de dados do pdf
 
 for i, d in enumerate(docs):
     print(f"Página {i}: {len(d.page_content)} caracteres")
@@ -70,11 +71,13 @@ print(f"Fixed chunks      : {len(fixed_chunks)}")
 print(f"Example of chunk: {chunk_example.page_content}")
 
 
-#salvando os chunks
-save_chunks(fixed_chunks)
+# criando embeddings
+embedding = HuggingFaceEmbeddings(model_name="sentence-transformers/all-MiniLM-L6-v2")
+faiss_store = FAISS.from_documents(documents=fixed_chunks, embedding=embedding)
+faiss_store.save_local("faiss_index")
+
 
 #consultando no db
-
 pergunta = "SUS tem duas portas de acesso para a saúde"
 
 resultados = buscar_chunks(pergunta)
