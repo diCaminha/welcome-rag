@@ -65,7 +65,7 @@ def buscar_chunks(palavra: str, case_sensitive: bool = False):
         return session.scalars(stmt).all()
 
 
-def evaluate(gold, retriever, k=3):
+def evaluate(gold, retriever, k=5):
     rows = []
     for item in gold:
         q, a, sup = item["question"], item["answer"], item["support_snippet"]
@@ -73,21 +73,21 @@ def evaluate(gold, retriever, k=3):
         # 1) Retrieval
         t0 = time.perf_counter()
         resultados = retriever.get_relevant_documents(q)
-        print(resultados)
         t1 = time.perf_counter()
 
         rmet = retrieval_metrics(resultados[:k], sup)
 
-        prompt_template = ChatPromptTemplate.from_template(
-            """
-            Você é um assistente de IA que pode responder perguntas com base em um contexto.
-            Somente responda se a pergunta for relacionada ao contexto.
-            Caso nao encontre a resposta no contexto dado, responda que não tem informação suficiente.
-            Contexto: {contexto}
+        prompt_template = ChatPromptTemplate.from_template("""
+            Você é um assistente que responde SOMENTE com base no contexto abaixo.
+            - Se a resposta não estiver no contexto, diga exatamente: "Não tem informação suficiente no documento."
+            - Ao responder, inclua um pequeno trecho literal do contexto que comprove a resposta.
+
+            Contexto:
+            {contexto}
+
             Pergunta: {questao}
-            
-            """
-        )
+            Resposta:
+            """)
 
         chain = prompt_template | model | StrOutputParser()
         
@@ -126,16 +126,16 @@ loader = PyPDFLoader("doc_julgado.pdf")
 docs = loader.load()
 
 # criar chunks
-fixed_splitter = CharacterTextSplitter(
-    chunk_size=180,
-    chunk_overlap=50
+fixed_splitter = RecursiveCharacterTextSplitter(
+    chunk_size=600,
+    chunk_overlap=100
 )
 fixed_chunks = fixed_splitter.split_documents(docs)
 
-chunk_example = fixed_chunks[10]
-
 # criando embeddings
-embedding = HuggingFaceEmbeddings(model_name="sentence-transformers/all-MiniLM-L6-v2")
+embedding = HuggingFaceEmbeddings(
+    model_name="sentence-transformers/paraphrase-multilingual-mpnet-base-v2", 
+    encode_kwargs={"normalize_embeddings": True})
 
 # Caminho onde o índice será salvo
 INDEX_PATH = "faiss_index"
@@ -147,7 +147,7 @@ if os.path.exists(INDEX_PATH):
 else:
     print("FAISS index não encontrado. Criando...")
     # chunks -> sua lista de Document
-    vectorstore = FAISS.from_documents(fixed_chunks, embedding)
+    vectorstore = FAISS.from_documents(fixed_chunks, embedding, normalize_L2=True)
     vectorstore.save_local(INDEX_PATH)
 
 # configurando conexão com vectordb faiss para consultar buscas e criando retriever
