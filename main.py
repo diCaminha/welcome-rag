@@ -2,17 +2,19 @@ from langchain.document_loaders import PyPDFLoader
 from langchain_openai import ChatOpenAI
 from langchain.prompts import ChatPromptTemplate
 from langchain.schema import StrOutputParser
-from langchain.text_splitter import CharacterTextSplitter
+from langchain.text_splitter import CharacterTextSplitter, RecursiveCharacterTextSplitter
 from langchain.schema import Document
 from sqlalchemy import select
 from langchain_community.vectorstores import FAISS
 from langchain_huggingface import HuggingFaceEmbeddings
 import os
+import time
 
 from db import SessionLocal, init_db
 from chunk_model import Chunk
 
 from dotenv import load_dotenv
+from metricas import em, f1_token, retrieval_metrics
 
 load_dotenv()
 
@@ -31,6 +33,21 @@ def save_chunks(chunks):
         session.bulk_save_objects(objs)
         session.commit()
 
+def load_gold_jsonl(path: str):
+    import json
+    gold = []
+    with open(path, "r", encoding="utf-8") as f:
+        for line in f:
+            if not line.strip():
+                continue
+            item = json.loads(line)
+            gold.append({
+                "qid": str(item.get("qid")),
+                "question": item["question"],
+                "answer": item["answer"],
+                "support_snippet": item.get("support_snippet", "")
+            })
+    return gold
 
 def buscar_chunks(palavra: str, case_sensitive: bool = False):
     """Busca todos os chunks que contenham `palavra`."""
@@ -48,29 +65,74 @@ def buscar_chunks(palavra: str, case_sensitive: bool = False):
         return session.scalars(stmt).all()
 
 
+def evaluate(gold, retriever, k=3):
+    rows = []
+    for item in gold:
+        q, a, sup = item["question"], item["answer"], item["support_snippet"]
+
+        # 1) Retrieval
+        t0 = time.perf_counter()
+        resultados = retriever.get_relevant_documents(q)
+        print(resultados)
+        t1 = time.perf_counter()
+
+        rmet = retrieval_metrics(resultados[:k], sup)
+
+        prompt_template = ChatPromptTemplate.from_template(
+            """
+            Você é um assistente de IA que pode responder perguntas com base em um contexto.
+            Somente responda se a pergunta for relacionada ao contexto.
+            Caso nao encontre a resposta no contexto dado, responda que não tem informação suficiente.
+            Contexto: {contexto}
+            Pergunta: {questao}
+            
+            """
+        )
+
+        chain = prompt_template | model | StrOutputParser()
+        
+        context = " ".join(chunk.page_content for chunk in resultados)
+        
+        pred = chain.invoke({"questao": q, 
+                                "contexto": context})
+
+        rows.append({
+            "qid": item["qid"],
+            "EM": em(pred, a),
+            "F1": f1_token(pred, a),
+            "Recall@{}".format(k): rmet["recall_at_k"],
+            "ContextPrecision@{}".format(k): rmet["context_precision"],
+            "RetrieveTime_ms": (t1 - t0) * 1000,
+            "pred": pred,
+        })
+        print("pred: ", pred)
+        print("gold: ", a)
+
+    # Agregados
+    n = len(rows)
+    agg = {
+        "EM_mean": sum(r["EM"] for r in rows) / n,
+        "F1_mean": sum(r["F1"] for r in rows) / n,
+        "Recall@k_mean": sum(r[f"Recall@{k}"] for r in rows) / n,
+        "ContextPrecision@k_mean": sum(r[f"ContextPrecision@{k}"] for r in rows) / n,
+        "RetrieveTime_ms_mean": sum(r["RetrieveTime_ms"] for r in rows) / n,
+        "N": n,
+    }
+    return rows, agg
+
+
 loader = PyPDFLoader("doc_julgado.pdf")
 
 docs = loader.load()
 
-print(f"{len(docs)} páginas carregadas.")
-print(docs[2].page_content[:300]) 
-
-for i, d in enumerate(docs):
-    print(f"Página {i}: {len(d.page_content)} caracteres")
-
 # criar chunks
-fixed_splitter = CharacterTextSplitter(
+fixed_splitter = RecursiveCharacterTextSplitter(
     chunk_size=180,
-    chunk_overlap=50,
-    separator="\n"
+    chunk_overlap=50
 )
 fixed_chunks = fixed_splitter.split_documents(docs)
 
 chunk_example = fixed_chunks[10]
-
-print(f"Docs in           : {len(docs)}")
-print(f"Fixed chunks      : {len(fixed_chunks)}")
-print(f"Example of chunk: {chunk_example.page_content}")
 
 # criando embeddings
 embedding = HuggingFaceEmbeddings(model_name="sentence-transformers/all-MiniLM-L6-v2")
@@ -92,30 +154,10 @@ else:
 faiss_loaded = FAISS.load_local("faiss_index", embeddings=embedding, allow_dangerous_deserialization=True)
 retriever = faiss_loaded.as_retriever(search_kwargs={"k": 5})
 
-while True:
-    #consultando no db
-    pergunta = input("faça uma pergunta: ")
 
-    resultados = retriever.get_relevant_documents(pergunta)
+model = ChatOpenAI(model="gpt-4o-mini", temperature=0)
 
-    context = " ".join(chunk.page_content for chunk in resultados)
+gold = load_gold_jsonl("gold_rag_20.jsonl")
 
-    model = ChatOpenAI(model="gpt-4o-mini", temperature=0)
-
-    prompt_template = ChatPromptTemplate.from_template(
-        """
-        Você é um assistente de IA que pode responder perguntas com base em um contexto.
-        Somente responda se a pergunta for relacionada ao contexto.
-        Caso nao encontre a resposta no contexto dado, responda que não tem informação suficiente.
-        Contexto: {contexto}
-        Pergunta: {questao}
-        
-        """
-    )
-
-    chain = prompt_template | model | StrOutputParser()
-
-    response = chain.invoke({"questao": pergunta, 
-                            "contexto": context})
-
-    print(response)
+rows, agg = evaluate(gold, retriever)
+print(agg)
