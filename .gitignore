@@ -2,3 +2,4 @@ doc_julgado.pdf
 .env
 chunks.db
 __pycache__/
+faiss_index
