@@ -92,29 +92,30 @@ else:
 faiss_loaded = FAISS.load_local("faiss_index", embeddings=embedding, allow_dangerous_deserialization=True)
 retriever = faiss_loaded.as_retriever(search_kwargs={"k": 5})
 
-#consultando no db
-pergunta = "quantas portas de acessos a saúde tem o SUS?"
+while True:
+    #consultando no db
+    pergunta = input("faça uma pergunta: ")
 
-resultados = retriever.get_relevant_documents(pergunta)
+    resultados = retriever.get_relevant_documents(pergunta)
 
-context = " ".join(chunk.page_content for chunk in resultados)
+    context = " ".join(chunk.page_content for chunk in resultados)
 
-model = ChatOpenAI(model="gpt-4o-mini", temperature=0)
+    model = ChatOpenAI(model="gpt-4o-mini", temperature=0)
 
-prompt_template = ChatPromptTemplate.from_template(
-    """
-    Você é um assistente de IA que pode responder perguntas com base em um contexto.
-    Somente responda se a pergunta for relacionada ao contexto.
-    Caso nao encontre a resposta no contexto dado, responda que não tem informação suficiente.
-    Contexto: {contexto}
-    Pergunta: {questao}
-    
-    """
-)
+    prompt_template = ChatPromptTemplate.from_template(
+        """
+        Você é um assistente de IA que pode responder perguntas com base em um contexto.
+        Somente responda se a pergunta for relacionada ao contexto.
+        Caso nao encontre a resposta no contexto dado, responda que não tem informação suficiente.
+        Contexto: {contexto}
+        Pergunta: {questao}
+        
+        """
+    )
 
-chain = prompt_template | model | StrOutputParser()
+    chain = prompt_template | model | StrOutputParser()
 
-response = chain.invoke({"questao": pergunta, 
-                         "contexto": context})
+    response = chain.invoke({"questao": pergunta, 
+                            "contexto": context})
 
-print(response)
+    print(response)
