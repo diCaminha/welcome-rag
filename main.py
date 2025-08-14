@@ -105,8 +105,11 @@ def evaluate(gold, retriever, k=5):
             "RetrieveTime_ms": (t1 - t0) * 1000,
             "pred": pred,
         })
+        print("##################################")
+        print("pergunta: ", q)
         print("pred: ", pred)
         print("gold: ", a)
+        print("##################################")
 
     # Agregados
     n = len(rows)
