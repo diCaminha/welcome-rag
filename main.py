@@ -1,5 +1,5 @@
 from langchain.document_loaders import PyPDFLoader
-from langchain_openai import ChatOpenAI
+from langchain_openai import ChatOpenAI, OpenAIEmbeddings
 from langchain.prompts import ChatPromptTemplate
 from langchain.schema import StrOutputParser
 from langchain.text_splitter import CharacterTextSplitter, RecursiveCharacterTextSplitter
@@ -148,9 +148,7 @@ fixed_splitter = RecursiveCharacterTextSplitter(
 fixed_chunks = fixed_splitter.split_documents(docs)
 
 # criando embeddings
-embedding = HuggingFaceEmbeddings(
-    model_name="sentence-transformers/paraphrase-multilingual-mpnet-base-v2", 
-    encode_kwargs={"normalize_embeddings": True})
+embedding = OpenAIEmbeddings(model="text-embedding-3-large")
 
 # Caminho onde o índice será salvo
 INDEX_PATH = "faiss_index"
