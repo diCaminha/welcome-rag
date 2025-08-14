@@ -66,6 +66,32 @@ def buscar_chunks(palavra: str, case_sensitive: bool = False):
         return session.scalars(stmt).all()
 
 
+def interact(retriever):
+    while True:
+        q = input("pergunta algo sobre o processo: ")
+        
+        resultados = retriever.get_relevant_documents(q)
+        prompt_template = ChatPromptTemplate.from_template("""
+            Você é um assistente que responde SOMENTE com base no contexto abaixo.
+            - Se a resposta não estiver no contexto, diga exatamente: "Não tem informação suficiente no documento."
+            - Ao responder, inclua um pequeno trecho literal do contexto que comprove a resposta.
+
+            Contexto:
+            {contexto}
+
+            Pergunta: {questao}
+            Resposta:
+            """)
+
+        chain = prompt_template | model | StrOutputParser()
+            
+        context = " ".join(chunk.page_content for chunk in resultados)
+            
+        pred = chain.invoke({"questao": q, 
+                                    "contexto": context})
+        
+        print(pred)
+
 def evaluate(gold, retriever, k=5):
     rows = []
     for item in gold:
@@ -81,7 +107,6 @@ def evaluate(gold, retriever, k=5):
         prompt_template = ChatPromptTemplate.from_template("""
             Você é um assistente que responde SOMENTE com base no contexto abaixo.
             - Se a resposta não estiver no contexto, diga exatamente: "Não tem informação suficiente no documento."
-            - Ao responder, inclua um pequeno trecho literal do contexto que comprove a resposta.
 
             Contexto:
             {contexto}
@@ -172,5 +197,8 @@ model = ChatOpenAI(model="gpt-4o-mini", temperature=0)
 
 gold = load_gold_jsonl("gold_rag_20.jsonl")
 
-rows, agg = evaluate(gold, retriever)
-print(agg)
+# rows, agg = evaluate(gold, retriever)
+# print(agg)
+
+interact(retriever)
+    
