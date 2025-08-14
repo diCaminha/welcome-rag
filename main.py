@@ -129,7 +129,7 @@ loader = PyPDFLoader("doc_julgado.pdf")
 docs = loader.load()
 
 # criar chunks
-fixed_splitter = RecursiveCharacterTextSplitter(
+fixed_splitter = CharacterTextSplitter(
     chunk_size=600,
     chunk_overlap=100
 )
