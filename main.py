@@ -105,11 +105,11 @@ def evaluate(gold, retriever, k=5):
             "RetrieveTime_ms": (t1 - t0) * 1000,
             "pred": pred,
         })
-        print("##################################")
-        print("pergunta: ", q)
-        print("pred: ", pred)
-        print("gold: ", a)
-        print("##################################")
+        #print("##################################")
+        #print("pergunta: ", q)
+        #print("pred: ", pred)
+        #print("gold: ", a)
+        #print("##################################")
 
     # Agregados
     n = len(rows)
@@ -129,7 +129,7 @@ loader = PyPDFLoader("doc_julgado.pdf")
 docs = loader.load()
 
 # criar chunks
-fixed_splitter = CharacterTextSplitter(
+fixed_splitter = RecursiveCharacterTextSplitter(
     chunk_size=600,
     chunk_overlap=100
 )
