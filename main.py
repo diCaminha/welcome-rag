@@ -15,6 +15,7 @@ from chunk_model import Chunk
 
 from dotenv import load_dotenv
 from metricas import em, f1_token, retrieval_metrics
+from preprocess_judicial import preprocess
 
 load_dotenv()
 
@@ -128,11 +129,22 @@ loader = PyPDFLoader("doc_julgado.pdf")
 
 docs = loader.load()
 
+for doc in docs:
+    doc.page_content = preprocess(doc.page_content)
+
 # criar chunks
 fixed_splitter = RecursiveCharacterTextSplitter(
     chunk_size=600,
-    chunk_overlap=100
+    chunk_overlap=100,
+    separators=[
+        "\n\n",              # parágrafos
+        "\n",                # linhas
+        ". ",                # frases
+        "; ", 
+        " "            # fallback
+    ]
 )
+
 fixed_chunks = fixed_splitter.split_documents(docs)
 
 # criando embeddings
