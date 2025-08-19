@@ -197,8 +197,8 @@ model = ChatOpenAI(model="gpt-4o-mini", temperature=0)
 
 gold = load_gold_jsonl("gold_rag_20.jsonl")
 
-# rows, agg = evaluate(gold, retriever)
-# print(agg)
+rows, agg = evaluate(gold, retriever)
+print(agg)
 
-interact(retriever)
+# interact(retriever)
     
