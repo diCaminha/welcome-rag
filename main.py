@@ -66,9 +66,30 @@ def buscar_chunks(palavra: str, case_sensitive: bool = False):
         return session.scalars(stmt).all()
 
 
+def melhora_query(user_query: str):
+    prompt_template = ChatPromptTemplate.from_template("""
+            Voce é um especialista em criar formatar pergunta de usuário que otimiza o retorno do retrieve de solucões RAG.
+            Para a query abaixo, quero que voce a transforme, editando-a, com o intuito de que os documentos retornados na busca sejam os melhores possiveis
+            para responder a query.
+            O RAG é sobre processos da area judicial, em que o RAG serve como auxilio em um chat de perguntas sobre processos.
+            Responda apenas a query otimizada como output.
+            query: {query}
+            query otimizada:
+            """)
+
+    chain = prompt_template | model | StrOutputParser()
+    
+    query_otimizada = chain.invoke({"query": user_query})
+    print(query_otimizada)
+    return query_otimizada
+
 def interact(retriever):
     while True:
         q = input("pergunta algo sobre o processo: ")
+        
+        # melhorar a query enviando-a para uma LLM
+        q_otimizada = melhora_query(q)
+        
         
         resultados = retriever.get_relevant_documents(q)
         prompt_template = ChatPromptTemplate.from_template("""
@@ -87,7 +108,7 @@ def interact(retriever):
             
         context = " ".join(chunk.page_content for chunk in resultados)
             
-        pred = chain.invoke({"questao": q, 
+        pred = chain.invoke({"questao": q_otimizada, 
                                     "contexto": context})
         
         print(pred)
@@ -188,17 +209,17 @@ else:
     vectorstore = FAISS.from_documents(fixed_chunks, embedding, normalize_L2=True)
     vectorstore.save_local(INDEX_PATH)
 
+
 # configurando conexão com vectordb faiss para consultar buscas e criando retriever
 faiss_loaded = FAISS.load_local("faiss_index", embeddings=embedding, allow_dangerous_deserialization=True)
 retriever = faiss_loaded.as_retriever(search_kwargs={"k": 5})
-
 
 model = ChatOpenAI(model="gpt-4o-mini", temperature=0)
 
 gold = load_gold_jsonl("gold_rag_20.jsonl")
 
-rows, agg = evaluate(gold, retriever)
-print(agg)
+#rows, agg = evaluate(gold, retriever)
+#print(agg)
 
-# interact(retriever)
+interact(retriever)
     
