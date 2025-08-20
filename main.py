@@ -7,8 +7,12 @@ from langchain.schema import Document
 from sqlalchemy import select
 from langchain_community.vectorstores import FAISS
 from langchain_huggingface import HuggingFaceEmbeddings
+from langchain_core.output_parsers import PydanticOutputParser
+
 import os
 import time
+from pydantic import BaseModel, Field
+from typing import List
 
 from db import SessionLocal, init_db
 from chunk_model import Chunk
@@ -19,6 +23,13 @@ from preprocess_judicial import preprocess
 
 load_dotenv()
 
+
+class QuerySet(BaseModel):
+    queries: List[str] = Field(
+        min_items=3,
+        max_items=3,
+        description="Exactly three diverse, semantically distinct queries about the same user question."
+    )
 
 def save_chunks(chunks):
     init_db()
@@ -83,15 +94,47 @@ def melhora_query(user_query: str):
     print(query_otimizada)
     return query_otimizada
 
+
+def gera_multiplas_queries(user_query: str):
+    llm = ChatOpenAI(model="gpt-4o-mini", temperature=0.3)  # pick your favorite
+
+    parser = PydanticOutputParser(pydantic_object=QuerySet)
+
+    prompt = ChatPromptTemplate.from_messages(
+        [
+            ("system",
+            "Voce reescreve perguntas em 3 *diferentes*, perfeitas para otimizar o retrieve de buscas de queries para um vector database. "
+            "Varie os termos, sinônimos e a granularidade (amplo vs. específico). Evite aspas e caracteres especiais."
+            "Retorne exatamente 3 queries."),
+            ("human",
+            "pergunta: {question}\n\n"
+            "Restrições:\n"
+            "1) Cada consulta DEVE ser independente (sem pronomes).\n"
+            "2) Use frases variadas; considere sinônimos e prováveis aliases de entidades.\n"
+            "3) Incluir entidades-chave; opcionalmente, adicionar 1-2 conceitos relacionados que melhorem a memorização.\n"
+            "4) Alvo: recuperação de vetores densos.\n\n"
+            "{format_instructions}"
+            ),
+        ]
+    ).partial(format_instructions=parser.get_format_instructions())
+    
+    result = (prompt | llm | parser).invoke({"question": user_query})
+
+    seen, out = set(), []
+    for q in result.queries:
+        q = q.strip()
+        if q and q.lower() not in seen:
+            out.append(q)
+            seen.add(q.lower())
+    while len(out) < 3:
+        out.append(user_query.strip())
+    return out[:3]
+
+
 def interact(retriever):
     while True:
         q = input("pergunta algo sobre o processo: ")
         
-        # melhorar a query enviando-a para uma LLM
-        q_otimizada = melhora_query(q)
-        
-        
-        resultados = retriever.get_relevant_documents(q)
         prompt_template = ChatPromptTemplate.from_template("""
             Você é um assistente que responde SOMENTE com base no contexto abaixo.
             - Se a resposta não estiver no contexto, diga exatamente: "Não tem informação suficiente no documento."
@@ -105,10 +148,16 @@ def interact(retriever):
             """)
 
         chain = prompt_template | model | StrOutputParser()
-            
-        context = " ".join(chunk.page_content for chunk in resultados)
-            
-        pred = chain.invoke({"questao": q_otimizada, 
+        
+        queries_extendidas = gera_multiplas_queries(q)
+        
+        resultados_por_query = [retriever.get_relevant_documents(query)[:3] for query in queries_extendidas]
+        
+        context = " "
+        for chunks in resultados_por_query:
+            context = context.join(chunk.page_content for chunk in chunks)
+        
+        pred = chain.invoke({"questao": q, 
                                     "contexto": context})
         
         print(pred)
@@ -124,9 +173,6 @@ def evaluate(gold, retriever, k=5):
         t1 = time.perf_counter()
 
         rmet = retrieval_metrics(resultados[:k], sup)
-
-        # melhorando a query
-        q_melhorada = melhora_query(q)
         
         prompt_template = ChatPromptTemplate.from_template("""
             Você é um assistente que responde SOMENTE com base no contexto abaixo.
@@ -141,9 +187,15 @@ def evaluate(gold, retriever, k=5):
 
         chain = prompt_template | model | StrOutputParser()
         
-        context = " ".join(chunk.page_content for chunk in resultados)
+        queries_extendidas = gera_multiplas_queries(q)
         
-        pred = chain.invoke({"questao": q_melhorada, 
+        resultados_por_query = [retriever.get_relevant_documents(query)[:3] for query in queries_extendidas]
+        
+        context = " "
+        for chunks in resultados_por_query:
+            context = context.join(chunk.page_content for chunk in chunks)
+        
+        pred = chain.invoke({"questao": q, 
                                 "contexto": context})
 
         rows.append({
@@ -155,11 +207,6 @@ def evaluate(gold, retriever, k=5):
             "RetrieveTime_ms": (t1 - t0) * 1000,
             "pred": pred,
         })
-        #print("##################################")
-        #print("pergunta: ", q)
-        #print("pred: ", pred)
-        #print("gold: ", a)
-        #print("##################################")
 
     # Agregados
     n = len(rows)
@@ -195,6 +242,11 @@ fixed_splitter = RecursiveCharacterTextSplitter(
 )
 
 fixed_chunks = fixed_splitter.split_documents(docs)
+
+#for i, chunk in enumerate(fixed_chunks):
+#    metadata = dict(chunk.metadata or {})
+#    source = metadata.get("source", "")
+#    page = metadata.get("page", "") 
 
 # criando embeddings
 embedding = OpenAIEmbeddings(model="text-embedding-3-large")
