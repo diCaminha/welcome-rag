@@ -125,6 +125,9 @@ def evaluate(gold, retriever, k=5):
 
         rmet = retrieval_metrics(resultados[:k], sup)
 
+        # melhorando a query
+        q_melhorada = melhora_query(q)
+        
         prompt_template = ChatPromptTemplate.from_template("""
             Você é um assistente que responde SOMENTE com base no contexto abaixo.
             - Se a resposta não estiver no contexto, diga exatamente: "Não tem informação suficiente no documento."
@@ -140,7 +143,7 @@ def evaluate(gold, retriever, k=5):
         
         context = " ".join(chunk.page_content for chunk in resultados)
         
-        pred = chain.invoke({"questao": q, 
+        pred = chain.invoke({"questao": q_melhorada, 
                                 "contexto": context})
 
         rows.append({
@@ -218,8 +221,8 @@ model = ChatOpenAI(model="gpt-4o-mini", temperature=0)
 
 gold = load_gold_jsonl("gold_rag_20.jsonl")
 
-#rows, agg = evaluate(gold, retriever)
-#print(agg)
+rows, agg = evaluate(gold, retriever)
+print(agg)
 
-interact(retriever)
+#interact(retriever)
     
