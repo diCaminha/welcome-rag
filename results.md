@@ -15,3 +15,6 @@ v6:
 
 v7:
 {'EM_mean': 0.13, 'F1_mean': 0.44, 'Recall@k_mean': 0.63, 'ContextPrecision@k_mean': 0.14, 'RetrieveTime_ms_mean': 605.37, 'N': 30}
+
+v8:
+{'EM_mean': 0.2, 'F1_mean': 0.477, 'Recall@k_mean': 0.63, 'ContextPrecision@k_mean': 0.14, 'RetrieveTime_ms_mean': 565.21, 'N': 30}

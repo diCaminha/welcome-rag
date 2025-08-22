@@ -9,10 +9,11 @@ from langchain_community.vectorstores import FAISS
 from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_core.output_parsers import PydanticOutputParser
 
-import os
+import os, hashlib
 import time
 from pydantic import BaseModel, Field
 from typing import List
+from collections import defaultdict
 
 from db import SessionLocal, init_db
 from chunk_model import Chunk
@@ -91,8 +92,52 @@ def melhora_query(user_query: str):
     chain = prompt_template | model | StrOutputParser()
     
     query_otimizada = chain.invoke({"query": user_query})
-    print(query_otimizada)
     return query_otimizada
+
+
+def _key_for_doc(doc: Document) -> str:
+    md = doc.metadata or {}
+    # Prefer stable fields if present:
+    for k in ("id", "uid", "chunk_uid"):
+        if md.get(k):
+            return str(md[k])
+    # Compose from common fields:
+    source = md.get("source", "")
+    page   = md.get("page", "")
+    chunk  = md.get("chunk_id", "")
+    composed = f"{source}|p{page}|c{chunk}"
+    if composed != "||":  # any non-empty composition
+        return composed
+    # Last resort: hash the content
+    return hashlib.sha1((doc.page_content or "").encode("utf-8")).hexdigest()
+
+def rrf_fuse(list_of_lists, final_k: int = 10, k_rrf: int = 60):
+    scores = defaultdict(float)
+    keep = {}
+    for docs in list_of_lists:
+        for rank, d in enumerate(docs, start=1):
+            key = _key_for_doc(d)
+            keep[key] = d
+            scores[key] += 1.0 / (k_rrf + rank)
+    ranked = sorted(scores.items(), key=lambda kv: kv[1], reverse=True)
+    return [keep[k] for k, _ in ranked[:final_k]]
+
+
+def build_context(docs: List[Document], max_chars: int = 12000) -> str:
+    """Concatena conteúdos em um único contexto, com limite simples de caracteres."""
+    parts, total = [], 0
+    for d in docs:
+        chunk = d.page_content.strip()
+        if not chunk:
+            continue
+        if total + len(chunk) > max_chars:
+            # corta o último pedacinho se for estourar
+            chunk = chunk[: max(0, max_chars - total)]
+        parts.append(chunk)
+        total += len(chunk)
+        if total >= max_chars:
+            break
+    return "\n\n---\n\n".join(parts)
 
 
 def gera_multiplas_queries(user_query: str):
@@ -151,11 +196,11 @@ def interact(retriever):
         
         queries_extendidas = gera_multiplas_queries(q)
         
-        resultados_por_query = [retriever.get_relevant_documents(query)[:3] for query in queries_extendidas]
+        resultados_por_query = [retriever.get_relevant_documents(query)[:5] for query in queries_extendidas]
         
-        context = " "
-        for chunks in resultados_por_query:
-            context = context.join(chunk.page_content for chunk in chunks)
+        top_docs = rrf_fuse(resultados_por_query, final_k=5)
+        
+        context = build_context(top_docs, max_chars=12000)
         
         pred = chain.invoke({"questao": q, 
                                     "contexto": context})
@@ -189,11 +234,11 @@ def evaluate(gold, retriever, k=5):
         
         queries_extendidas = gera_multiplas_queries(q)
         
-        resultados_por_query = [retriever.get_relevant_documents(query)[:3] for query in queries_extendidas]
+        resultados_por_query = [retriever.get_relevant_documents(query)[:5] for query in queries_extendidas]
         
-        context = " "
-        for chunks in resultados_por_query:
-            context = context.join(chunk.page_content for chunk in chunks)
+        top_docs = rrf_fuse(resultados_por_query, final_k=5)
+        
+        context = build_context(top_docs, max_chars=12000)
         
         pred = chain.invoke({"questao": q, 
                                 "contexto": context})
@@ -221,6 +266,10 @@ def evaluate(gold, retriever, k=5):
     return rows, agg
 
 
+def _content_hash(text: str) -> str:
+    return hashlib.md5(text.encode("utf-8")).hexdigest()
+
+
 loader = PyPDFLoader("doc_julgado.pdf")
 
 docs = loader.load()
@@ -243,10 +292,34 @@ fixed_splitter = RecursiveCharacterTextSplitter(
 
 fixed_chunks = fixed_splitter.split_documents(docs)
 
-#for i, chunk in enumerate(fixed_chunks):
-#    metadata = dict(chunk.metadata or {})
-#    source = metadata.get("source", "")
-#    page = metadata.get("page", "") 
+out: List[Document] = []
+for i, ch in enumerate(fixed_chunks):
+    md = dict(ch.metadata or {})
+    source = md.get("source", "")
+    page   = md.get("page", None)
+
+    # A doc_id that groups chunks from same source+page
+    base_for_doc = f"{source}|p{page}" if page is not None else source or "unknown"
+    doc_id = md.get("doc_id") or _content_hash(base_for_doc)
+
+    # chunk_id in sequence (per whole corpus). If you prefer per-doc indexing,
+    # you can keep a dict counter by doc_id instead.
+    chunk_id = md.get("chunk_id", i)
+
+    # A stable unique id for the chunk (best for dedup and cross-query fusion)
+    uid = md.get("id") or f"{doc_id}#c{chunk_id}"
+
+    # Minimal, useful fields:
+    md.update({
+        "doc_id":   doc_id,
+        "chunk_id": chunk_id,
+        "id":       uid,      # <- name it "id" so downstream code finds it easily
+    })
+    
+    out.append(Document(page_content=ch.page_content, metadata=md))
+    
+
+fixed_chunks = out
 
 # criando embeddings
 embedding = OpenAIEmbeddings(model="text-embedding-3-large")
