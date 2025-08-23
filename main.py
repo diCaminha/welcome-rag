@@ -200,5 +200,5 @@ gold = load_gold_jsonl("gold_rag_arc.jsonl")
 rows, agg = evaluate(gold, retriever)
 print(agg)
 
-# interact(retriever)
+#interact(retriever)
     
