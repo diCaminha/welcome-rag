@@ -71,7 +71,8 @@ def melhora_query(user_query: str):
             Voce é um especialista em criar formatar pergunta de usuário que otimiza o retorno do retrieve de solucões RAG.
             Para a query abaixo, quero que voce a transforme, editando-a, com o intuito de que os documentos retornados na busca sejam os melhores possiveis
             para responder a query.
-            O RAG é sobre processos da area judicial, em que o RAG serve como auxilio em um chat de perguntas sobre processos.
+            O RAG é de integrações de aplicações de sistemas, em que o RAG serve como auxilio em um chat de perguntas sobre entradas, saídas, payloads endpoints
+            e regras de negocios das aplicações que compoem uma arquitetura de software.
             Responda apenas a query otimizada como output.
             query: {query}
             query otimizada:
@@ -80,7 +81,6 @@ def melhora_query(user_query: str):
     chain = prompt_template | model | StrOutputParser()
     
     query_otimizada = chain.invoke({"query": user_query})
-    print(query_otimizada)
     return query_otimizada
 
 def interact(retriever):
@@ -131,6 +131,7 @@ def evaluate(gold, retriever, k=5):
         prompt_template = ChatPromptTemplate.from_template("""
             Você é um assistente que responde SOMENTE com base no contexto abaixo.
             - Se a resposta não estiver no contexto, diga exatamente: "Não tem informação suficiente no documento."
+            - Ao responder, inclua um pequeno trecho literal do contexto que comprove a resposta.
 
             Contexto:
             {contexto}
@@ -138,7 +139,6 @@ def evaluate(gold, retriever, k=5):
             Pergunta: {questao}
             Resposta:
             """)
-
         chain = prompt_template | model | StrOutputParser()
         
         context = " ".join(chunk.page_content for chunk in resultados)
@@ -177,9 +177,6 @@ def evaluate(gold, retriever, k=5):
 loader = PyPDFDirectoryLoader("arquivos")
 docs = loader.load()
 print(len(docs), "páginas carregadas")
-
-for doc in docs:
-    doc.page_content = preprocess(doc.page_content)
 
 # criar chunks
 fixed_splitter = RecursiveCharacterTextSplitter(
