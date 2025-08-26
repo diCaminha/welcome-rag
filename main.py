@@ -65,31 +65,31 @@ def buscar_chunks(palavra: str, case_sensitive: bool = False):
         )
         return session.scalars(stmt).all()
 
-
 def melhora_query(user_query: str):
     prompt_template = ChatPromptTemplate.from_template("""
-            Voce é um especialista em criar formatar pergunta de usuário que otimiza o retorno do retrieve de solucões RAG.
-            Para a query abaixo, quero que voce a transforme, editando-a, com o intuito de que os documentos retornados na busca sejam os melhores possiveis
-            para responder a query.
-            O RAG é de integrações de aplicações de sistemas, em que o RAG serve como auxilio em um chat de perguntas sobre entradas, saídas, payloads endpoints
-            e regras de negocios das aplicações que compoem uma arquitetura de software.
-            Responda apenas a query otimizada como output.
-            query: {query}
-            query otimizada:
+            Você é um otimizador de consultas para um RAG sobre arquitetura de software (serviços, integrações, eventos, endpoints, payloads e regras de negócio).
+
+            Tarefa: reescreva a consulta abaixo para maximizar a recuperação de documentos relevantes.
+            - Preserve a intenção original.
+            - Não invente nomes de serviços, eventos ou endpoints; use apenas o que aparecer na query, em known_components ou no glossary.
+            - Remova fluff/stopwords e termos vagos; mantenha a query curta (≤ 35–40 palavras).
+            - responda APENAS com uma ÚNICA linha contendo a query otimizada
+            Entrada:
+            query_original: {query}
+            Saída: 
             """)
 
     chain = prompt_template | model | StrOutputParser()
     
     query_otimizada = chain.invoke({"query": user_query})
+    print("q: ====> ", user_query)
+    print("otimizada: ======> ", query_otimizada)
+    print("#########")
     return query_otimizada
 
 def interact(retriever):
     while True:
         q = input("pergunta algo sobre o processo: ")
-        
-        # melhorar a query enviando-a para uma LLM
-        q_otimizada = melhora_query(q)
-        
         
         resultados = retriever.get_relevant_documents(q)
         prompt_template = ChatPromptTemplate.from_template("""
@@ -104,11 +104,13 @@ def interact(retriever):
             Resposta:
             """)
 
+        q = melhora_query(q)
+        
         chain = prompt_template | model | StrOutputParser()
             
         context = " ".join(chunk.page_content for chunk in resultados)
             
-        pred = chain.invoke({"questao": q_otimizada, 
+        pred = chain.invoke({"questao": q, 
                                     "contexto": context})
         
         print(pred)
@@ -125,13 +127,9 @@ def evaluate(gold, retriever, k=5):
 
         rmet = retrieval_metrics(resultados[:k], sup)
 
-        # melhorando a query
-        q_melhorada = melhora_query(q)
-        
         prompt_template = ChatPromptTemplate.from_template("""
             Você é um assistente que responde SOMENTE com base no contexto abaixo.
             - Se a resposta não estiver no contexto, diga exatamente: "Não tem informação suficiente no documento."
-            - Ao responder, inclua um pequeno trecho literal do contexto que comprove a resposta.
 
             Contexto:
             {contexto}
@@ -139,11 +137,14 @@ def evaluate(gold, retriever, k=5):
             Pergunta: {questao}
             Resposta:
             """)
+
         chain = prompt_template | model | StrOutputParser()
         
         context = " ".join(chunk.page_content for chunk in resultados)
         
-        pred = chain.invoke({"questao": q_melhorada, 
+        q = melhora_query(q)
+        
+        pred = chain.invoke({"questao": q, 
                                 "contexto": context})
 
         rows.append({
@@ -178,6 +179,9 @@ loader = PyPDFDirectoryLoader("arquivos")
 docs = loader.load()
 print(len(docs), "páginas carregadas")
 
+for doc in docs:
+    doc.page_content = preprocess(doc.page_content)
+
 # criar chunks
 fixed_splitter = RecursiveCharacterTextSplitter(
     chunk_size=600,
@@ -209,10 +213,10 @@ else:
     vectorstore = FAISS.from_documents(fixed_chunks, embedding, normalize_L2=True)
     vectorstore.save_local(INDEX_PATH)
 
-
 # configurando conexão com vectordb faiss para consultar buscas e criando retriever
 faiss_loaded = FAISS.load_local("faiss_index", embeddings=embedding, allow_dangerous_deserialization=True)
 retriever = faiss_loaded.as_retriever(search_kwargs={"k": 5})
+
 
 model = ChatOpenAI(model="gpt-4o-mini", temperature=0)
 
