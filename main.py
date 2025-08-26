@@ -1,4 +1,4 @@
-from langchain.document_loaders import PyPDFLoader
+from langchain_community.document_loaders import PyPDFDirectoryLoader
 from langchain_openai import ChatOpenAI, OpenAIEmbeddings
 from langchain.prompts import ChatPromptTemplate
 from langchain.schema import StrOutputParser
@@ -221,9 +221,9 @@ def evaluate(gold, retriever, k=5):
     return rows, agg
 
 
-loader = PyPDFLoader("doc_julgado.pdf")
-
+loader = PyPDFDirectoryLoader("arquivos")
 docs = loader.load()
+print(len(docs), "páginas carregadas")
 
 for doc in docs:
     doc.page_content = preprocess(doc.page_content)
@@ -271,7 +271,7 @@ retriever = faiss_loaded.as_retriever(search_kwargs={"k": 5})
 
 model = ChatOpenAI(model="gpt-4o-mini", temperature=0)
 
-gold = load_gold_jsonl("gold_rag_20.jsonl")
+gold = load_gold_jsonl("gold_rag_arc.jsonl")
 
 rows, agg = evaluate(gold, retriever)
 print(agg)
