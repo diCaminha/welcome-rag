@@ -10,8 +10,5 @@ v4:
 v5:
 {'EM_mean': 0.03333333333333333, 'F1_mean': 0.43240263781310445, 'Recall@k_mean': 0.4666666666666667, 'ContextPrecision@k_mean': 0.09333333333333334, 'RetrieveTime_ms_mean': 603.264377770635, 'N': 30}
 
-v6:
-{'EM_mean': 0.1, 'F1_mean': 0.30, 'Recall@k_mean': 0.63, 'ContextPrecision@k_mean': 0.14, 'RetrieveTime_ms_mean': 938.57, 'N': 30}
-
 v7:
-{'EM_mean': 0.13, 'F1_mean': 0.44, 'Recall@k_mean': 0.63, 'ContextPrecision@k_mean': 0.14, 'RetrieveTime_ms_mean': 605.37, 'N': 30}
+{'EM_mean': 0.06666666666666667, 'F1_mean': 0.4330000752583153, 'Recall@k_mean': 0.4666666666666667, 'ContextPrecision@k_mean': 0.09333333333333334, 'RetrieveTime_ms_mean': 533.0300138700599, 'N': 30}
