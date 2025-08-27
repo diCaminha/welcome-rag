@@ -79,13 +79,16 @@ def buscar_chunks(palavra: str, case_sensitive: bool = False):
 
 def melhora_query(user_query: str):
     prompt_template = ChatPromptTemplate.from_template("""
-            Voce é um especialista em criar formatar pergunta de usuário que otimiza o retorno do retrieve de solucões RAG.
-            Para a query abaixo, quero que voce a transforme, editando-a, com o intuito de que os documentos retornados na busca sejam os melhores possiveis
-            para responder a query.
-            O RAG é sobre processos da area judicial, em que o RAG serve como auxilio em um chat de perguntas sobre processos.
-            Responda apenas a query otimizada como output.
-            query: {query}
-            query otimizada:
+            Você é um otimizador de consultas para um RAG sobre arquitetura de software (serviços, integrações, eventos, endpoints, payloads e regras de negócio).
+
+            Tarefa: reescreva a consulta abaixo para maximizar a recuperação de documentos relevantes.
+            - Preserve a intenção original.
+            - Não invente nomes de serviços, eventos ou endpoints; use apenas o que aparecer na query, em known_components ou no glossary.
+            - Remova fluff/stopwords e termos vagos; mantenha a query curta (≤ 35–40 palavras).
+            - responda APENAS com uma ÚNICA linha contendo a query otimizada
+            Entrada:
+            query_original: {query}
+            Saída: 
             """)
 
     chain = prompt_template | model | StrOutputParser()
