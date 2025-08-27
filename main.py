@@ -78,23 +78,6 @@ def buscar_chunks(palavra: str, case_sensitive: bool = False):
         return session.scalars(stmt).all()
 
 
-def melhora_query(user_query: str):
-    prompt_template = ChatPromptTemplate.from_template("""
-            Voce é um especialista em criar formatar pergunta de usuário que otimiza o retorno do retrieve de solucões RAG.
-            Para a query abaixo, quero que voce a transforme, editando-a, com o intuito de que os documentos retornados na busca sejam os melhores possiveis
-            para responder a query.
-            O RAG é sobre processos da area judicial, em que o RAG serve como auxilio em um chat de perguntas sobre processos.
-            Responda apenas a query otimizada como output.
-            query: {query}
-            query otimizada:
-            """)
-
-    chain = prompt_template | model | StrOutputParser()
-    
-    query_otimizada = chain.invoke({"query": user_query})
-    return query_otimizada
-
-
 def _key_for_doc(doc: Document) -> str:
     md = doc.metadata or {}
     # Prefer stable fields if present:
@@ -222,6 +205,7 @@ def evaluate(gold, retriever, k=5):
         prompt_template = ChatPromptTemplate.from_template("""
             Você é um assistente que responde SOMENTE com base no contexto abaixo.
             - Se a resposta não estiver no contexto, diga exatamente: "Não tem informação suficiente no documento."
+            - Ao responder, inclua um pequeno trecho literal do contexto que comprove a resposta.
 
             Contexto:
             {contexto}
